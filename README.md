@@ -28,6 +28,9 @@
 index.html            单页站点（概览 / 演示 / 文档 / 规格 / 托管说明）
 assets/css/style.css 样式（暗色主题、响应式、动效）
 assets/js/app.js      演示页逻辑：连接测试、流式对话、本地配置存储
+deploy/start-api.sh   自托管 API 启动脚本（无草稿、q8 KV、无限生成）
+deploy/stop-api.sh    停止脚本
+deploy/README_API.md  API 接口文档与内存可行性说明
 .nojekyll             禁用 Jekyll 处理，保证静态资源原样发布
 robots.txt            爬虫规则
 ```
