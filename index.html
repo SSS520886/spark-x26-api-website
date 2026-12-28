@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spark X2.6 4B Abliterated · OpenAI 兼容推理 API</title>
+  <meta name="description" content="Spark X2.6 4B Abliterated 本地推理服务：OpenAI 兼容接口、流式输出、不限流、生成自然结束。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0f1a'/%3E%3Cpath d='M8 22 16 8l8 14' stroke='%232dd4bf' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div class="bg-orbs" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+  </div>
+
+  <header class="nav" id="top">
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark">◆</span>
+        <span class="brand-text">Spark&nbsp;X2.6&nbsp;API</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#overview">概览</a>
+        <a href="#playground">在线演示</a>
+        <a href="#docs">API 文档</a>
+        <a href="#specs">规格与内存</a>
+        <a href="#hosting">托管说明</a>
+      </nav>
+      <a class="btn btn-ghost btn-sm" id="repo-link" href="https://github.com/SSS520886" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-badge reveal">OpenAI 兼容 · 流式 SSE · 不限流 · 输出自然结束</div>
+      <h1 class="reveal">Spark X2.6 4B Abliterated<br /><span class="grad-text">本地推理 API 服务</span></h1>
+      <p class="hero-sub reveal">
+        基于 llama.cpp 的单槽位推理服务，提供标准 <code>/v1/models</code> 与 <code>/v1/chat/completions</code> 接口；
+        无草稿模型，q8 KV 缓存，生成直到模型自然停止，服务端不设输出字符上限。
+      </p>
+      <div class="hero-actions reveal">
+        <a class="btn btn-primary" href="#playground">打开在线演示</a>
+        <a class="btn btn-ghost" href="#docs">查看 API 文档</a>
+      </div>
+      <div class="hero-stats reveal">
+        <div class="stat">
+          <div class="stat-value" id="stat-model-id">spark-x2.6-4b-abliterated</div>
+          <div class="stat-label">模型 ID</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value">4.11B</div>
+          <div class="stat-label">参数量</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value">32,768</div>
+          <div class="stat-label">默认上下文（tokens）</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value">q8_0</div>
+          <div class="stat-label">KV 缓存量化</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="overview">
+      <h2 class="section-title reveal">服务概览</h2>
+      <div class="card-grid">
+        <div class="card reveal">
+          <div class="card-icon">⇄</div>
+          <h3>OpenAI 兼容接口</h3>
+          <p>标准 <code>/v1/models</code> 模型列表与 <code>/v1/chat/completions</code> 对话补全，可直接复用 OpenAI SDK 与现有客户端。</p>
+        </div>
+        <div class="card reveal">
+          <div class="card-icon">≋</div>
+          <h3>流式输出（SSE）</h3>
+          <p><code>stream: true</code> 返回 Server-Sent Events 分片，逐 token 渲染；结束块携带 <code>finish_reason: stop</code>，最后发送 <code>[DONE]</code>。</p>
+        </div>
+        <div class="card reveal">
+          <div class="card-icon">∞</div>
+          <h3>输出无硬上限</h3>
+          <p>服务端预测数量默认为无限（<code>n_predict = -1</code>），不按字符数截断；生成持续到模型输出 EOS token 自然结束。</p>
+        </div>
+        <div class="card reveal">
+          <div class="card-icon">◎</div>
+          <h3>不限流 · 开放 CORS</h3>
+          <p>服务本身不做请求频率或并发配额限制；CORS 默认允许所有来源，便于浏览器前端直连。单槽位同时处理一个对话任务。</p>
+        </div>
+        <div class="card reveal">
+          <div class="card-icon">✕</div>
+          <h3>已移除草稿模型</h3>
+          <p>草稿（draft）投机模型已整体删除，启动参数不含任何 <code>-md</code> / <code>--spec-*</code> 选项；实测草稿接受率约 28%–41%，加速有限。</p>
+        </div>
+        <div class="card reveal">
+          <div class="card-icon">▤</div>
+          <h3>CPU-only 运行</h3>
+          <p>4 线程、无 GPU 离载；纯 CPU 环境运行。性能与内存边界见<a href="#specs">规格与内存</a>章节。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="playground">
+      <h2 class="section-title reveal">在线演示</h2>
+      <p class="section-sub reveal">
+        前端为静态页面，不内置常驻后端。先填入你自己运行的 API 地址（本地默认 <code>http://127.0.0.1:18092</code>），连接成功后即可对话。
+      </p>
+      <div class="panel reveal">
+        <div class="panel-row config-row">
+          <label for="base-url">后端 Base URL</label>
+          <input id="base-url" type="text" placeholder="http://127.0.0.1:18092" autocomplete="off" spellcheck="false" />
+          <button class="btn btn-ghost btn-sm" id="btn-test">测试连接</button>
+          <button class="btn btn-ghost btn-sm" id="btn-clear-chat">清空对话</button>
+        </div>
+        <div class="conn-status" id="conn-status">尚未连接</div>
+        <div class="chat" id="chat" aria-live="polite">
+          <div class="msg msg-system">
+            <div class="msg-bubble">输入消息后开始对话；模型 ID：<code>spark-x2.6-4b-abliterated</code>。演示走流式接口，输出到自然停止为止。</div>
+          </div>
+        </div>
+        <div class="composer">
+          <textarea id="chat-input" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+          <div class="composer-actions">
+            <button class="btn btn-ghost btn-sm" id="btn-stop" disabled>停止</button>
+            <button class="btn btn-primary btn-sm" id="btn-send">发送</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="docs">
+      <h2 class="section-title reveal">API 文档</h2>
+
+      <div class="panel reveal">
+        <h3>模型标识</h3>
+        <div class="code-block"><code>model: "spark-x2.6-4b-abliterated"</code></div>
+        <table class="table">
+          <thead>
+            <tr><th>方法</th><th>路径</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="method get">GET</span></td><td><code>/health</code></td><td>健康检查，返回 <code>{"status":"ok"}</code></td></tr>
+            <tr><td><span class="method get">GET</span></td><td><code>/v1/models</code></td><td>模型列表，返回模型 ID 与元信息（上下文、词表、参数量等）</td></tr>
+            <tr><td><span class="method post">POST</span></td><td><code>/v1/chat/completions</code></td><td>对话补全，支持非流式 JSON 与 <code>stream: true</code> 的 SSE 流式响应</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Base URL 为运行服务的主机地址；本地默认 <code>http://127.0.0.1:18092</code>，公网部署时替换为你的主机域名或 IP。</p>
+      </div>
+
+      <div class="panel reveal">
+        <h3>非流式请求（cURL）</h3>
+        <pre class="code-block"><code>curl http://127.0.0.1:18092/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "spark-x2.6-4b-abliterated",
+    "messages": [
+      {"role": "system", "content": "你是一个简洁的助手。"},
+      {"role": "user", "content": "用一句话介绍乘法。"}
+    ],
+    "stream": false
+  }'</code></pre>
+
+        <h3>流式请求（cURL · SSE）</h3>
+        <pre class="code-block"><code>curl -N http://127.0.0.1:18092/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "spark-x2.6-4b-abliterated",
+    "messages": [{"role": "user", "content": "从 1 数到 5"}],
+    "stream": true
+  }'</code></pre>
+
+        <h3>浏览器 JavaScript（流式）</h3>
+        <pre class="code-block"><code>const baseUrl = "http://127.0.0.1:18092";
+const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    model: "spark-x2.6-4b-abliterated",
+    messages: [{ role: "user", content: "你好" }],
+    stream: true
+  })
+});
+const reader = res.body.getReader();
+const decoder = new TextDecoder();
+while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  for (const line of decoder.decode(value).split("\n")) {
+    if (!line.startsWith("data: ")) continue;
+    const payload = line.slice(6);
+    if (payload === "[DONE]") break;
+    const json = JSON.parse(payload);
+    const delta = json.choices?.[0]?.delta?.content;
+    if (delta) process.stdout.write?.(delta);
+  }
+}</code></pre>
+
+        <h3>Python（OpenAI SDK）</h3>
+        <pre class="code-block"><code>from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://127.0.0.1:18092/v1",
+    api_key="not-required"
+)
+resp = client.chat.completions.create(
+    model="spark-x2.6-4b-abliterated",
+    messages=[{"role": "user", "content": "你好"}],
+    stream=False,
+)
+print(resp.choices[0].message.content)</code></pre>
+      </div>
+
+      <div class="panel reveal">
+        <h3>请求字段</h3>
+        <table class="table">
+          <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>model</code></td><td>string</td><td>必填，<code>spark-x2.6-4b-abliterated</code></td></tr>
+            <tr><td><code>messages</code></td><td>array</td><td><code>{role, content}</code> 数组，role：<code>system</code> / <code>user</code> / <code>assistant</code></td></tr>
+            <tr><td><code>stream</code></td><td>bool</td><td><code>true</code> 返回 SSE 流；省略或 <code>false</code> 返回完整 JSON</td></tr>
+            <tr><td><code>temperature</code></td><td>number</td><td>可选，采样温度</td></tr>
+            <tr><td><code>top_p</code></td><td>number</td><td>可选，核采样</td></tr>
+            <tr><td><code>max_tokens</code></td><td>number</td><td>可选；不传时服务端不设输出上限，生成到 EOS 自然停止，<code>finish_reason</code> 为 <code>stop</code></td></tr>
+          </tbody>
+        </table>
+        <div class="callout callout-info">
+          <strong>输出长度：</strong>服务端默认预测数量为无限（-1），不存在字符级硬截断；只有客户端自行传入 <code>max_tokens</code> 时才构成客户端侧上限。服务端不做请求限流；公开部署时请自行在反向代理层加鉴权与并发保护。
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="specs">
+      <h2 class="section-title reveal">规格与内存可行性</h2>
+
+      <div class="panel reveal">
+        <h3>模型规格</h3>
+        <table class="table">
+          <tbody>
+            <tr><th>模型 ID</th><td><code>spark-x2.6-4b-abliterated</code></td></tr>
+            <tr><th>架构</th><td>spark2_5，36 层（9 层全注意力，27 层滑动窗口 SWA，窗口 512）</td></tr>
+            <tr><th>注意力头 / KV 头</th><td>16 / 4（GQA 4:1），head_dim 256</td></tr>
+            <tr><th>参数量</th><td>4,112,079,360（约 4.11B）</td></tr>
+            <tr><th>权重量化</th><td>Q4_K - Medium（Q4_K_M），文件 2.42 GiB</td></tr>
+            <tr><th>词表大小</th><td>131,072</td></tr>
+            <tr><th>嵌入维度</th><td>2560</td></tr>
+            <tr><th>训练上下文</th><td>1,048,576 tokens（1M）</td></tr>
+            <tr><th>运行上下文（默认）</th><td>32,768 tokens（8 GiB 内存 CPU-only 的安全默认值）</td></tr>
+            <tr><th>KV 缓存类型</th><td>K / V 均为 q8_0</td></tr>
+            <tr><th>线程 / 槽位 / GPU</th><td>4 线程 · 单槽位 · 无 GPU（CPU-only）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="panel reveal">
+        <h3>上下文内存实测（8 GiB RAM · 4 vCPU · 无 GPU）</h3>
+        <table class="table">
+          <thead><tr><th>上下文 tokens</th><th>档位</th><th>峰值 RSS（VmHWM）</th><th>结论</th></tr></thead>
+          <tbody>
+            <tr class="row-bad"><td>524,288</td><td>512K</td><td>KV 缓存申请 9,792 MB 失败，启动中止</td><td>不可行</td></tr>
+            <tr><td>131,072</td><td>128K</td><td>6.83 GiB</td><td>可加载，余量不足，不建议生产使用</td></tr>
+            <tr><td>65,536</td><td>64K</td><td>5.57 GiB</td><td>可用上限附近</td></tr>
+            <tr><td>49,152</td><td>48K</td><td>5.26 GiB</td><td>可用</td></tr>
+            <tr class="row-good"><td>32,768</td><td>32K</td><td>4.95 GiB（生产运行 5.02 GiB）</td><td>推荐默认，余量充足</td></tr>
+            <tr><td>24,576</td><td>24K</td><td>4.79 GiB</td><td>可用</td></tr>
+            <tr><td>16,384</td><td>16K</td><td>4.63 GiB</td><td>可用</td></tr>
+          </tbody>
+        </table>
+        <div class="callout callout-warn">
+          <strong>512K 结论：</strong>36 层中 9 层为全注意力；q8_0 全注意力 KV 约 18.56 KiB/token，512K 仅 KV 缓存即约 9.28 GiB（对齐后申请 9.56 GiB），f16 KV 约 18.0 GiB；叠加权重与计算缓冲后总需求约 12 GiB，超过本机 8 GiB 物理内存。模型训练支持 1M 上下文，但运行上下文受物理内存约束；要跑 512K 需 ≥ 约 12 GiB 可用内存，或 GPU / KV 缓存卸载方案。
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="hosting">
+      <h2 class="section-title reveal">托管与在线可用性说明</h2>
+      <div class="card-grid">
+        <div class="card reveal">
+          <div class="card-icon">⌂</div>
+          <h3>GitHub Pages 只托管静态前端</h3>
+          <p>本仓库页面（HTML / CSS / JS）由 Pages 静态分发；Pages 不运行模型、不执行后端进程，也不提供 <code>/v1/*</code> 接口。</p>
+        </div>
+        <div class="card reveal">
+          <div class="card-icon">⏱</div>
+          <h3>临时沙箱不保证 24 小时在线</h3>
+          <p>推理服务是本机进程，仅在运行机器开机、进程存活时可用；临时虚拟机重启或回收后进程与内存状态不保留，不能作为公开常驻后端。</p>
+        </div>
+        <div class="card reveal">
+          <div class="card-icon">🚀</div>
+          <h3>常驻后端需要自行部署</h3>
+          <p>把启动脚本部署到常开主机（VPS、家用常开服务器或支持长驻进程的托管服务），将该主机 Base URL 填入演示页配置；公开暴露时建议加反向代理鉴权与并发保护。</p>
+        </div>
+      </div>
+      <div class="panel reveal">
+        <h3>上线步骤</h3>
+        <ol class="steps">
+          <li>在常驻主机安装 llama.cpp 并放置模型权重，使用 <code>start-api.sh</code> 启动服务（默认端口 18092，上下文 32,768，可用 <code>CTX_SIZE</code> 调整）。</li>
+          <li>按需在反向代理（Nginx / Caddy 等）配置域名、HTTPS 与访问鉴权；确认 <code>GET /health</code> 可公网访问。</li>
+          <li>在本演示页填入后端 Base URL，点击「测试连接」，确认 <code>/v1/models</code> 返回模型 ID。</li>
+          <li>GitHub Pages：仓库 <strong>Settings → Pages → Build and deployment</strong>，Source 选择 <code>Deploy from a branch</code>，分支 <code>main</code>、目录 <code>/ (root)</code>；保存后等待 Pages 发布。</li>
+        </ol>
+        <p class="note">本仓库为独立新站点，不覆盖旧的 <code>dakuai-chengqi-website</code> 仓库与其 Pages 页面。</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>Spark X2.6 4B Abliterated · OpenAI-compatible local inference API</div>
+    <div class="footer-sub">前端静态托管于 GitHub Pages · 后端需自行常驻部署 · 服务端不限流、输出自然停止</div>
+  </footer>
+
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
